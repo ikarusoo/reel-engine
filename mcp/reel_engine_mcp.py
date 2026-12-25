@@ -141,6 +141,7 @@ def reel_render_video(
     project_dir: str,
     timeline_json: str,
     out_mp4: str,
+    engine_mode: str = "25d",
     orientation: str = "portrait",
     resolution: str = "1080p",
     audio_wav: str = "",
@@ -148,11 +149,12 @@ def reel_render_video(
     shutter_angle: float = 180.0,
     shutter_samples: int = 3,
 ) -> str:
-    """Render a deterministic 1080p or 4K MP4 (portrait 9:16 or landscape 16:9) using headless Chrome CDP with shutter-angle motion blur."""
+    """Render a deterministic 1080p or 4K MP4 (portrait 9:16 or landscape 16:9) in 2.5D or Three.js 3D WebGL."""
     cmd = [
         "node", str(ENGINE_ROOT / "renderer" / "cdp_render.mjs"),
         "--project-dir", project_dir,
         "--timeline", timeline_json,
+        "--engine", engine_mode,
         "--orientation", orientation,
         "--resolution", resolution,
         "--out", out_mp4,
@@ -170,16 +172,18 @@ def reel_render_video(
 @mcp.tool()
 def reel_build_project(
     project_json_path: str,
+    engine_mode: str = "25d",
     orientation: str = "portrait",
     resolution: str = "1080p",
     skip_existing_media: bool = False,
 ) -> str:
-    """Run the full 5-pillar ReelEngine build from project.json in portrait (9:16) or landscape (16:9), always 1080p or 4K."""
+    """Run the full ReelEngine build from project.json in 2.5D or 3D WebGL (portrait/landscape, 1080p/4K)."""
     res = build_project(
         Path(project_json_path),
         skip_existing_media=skip_existing_media,
         orientation=orientation,
         resolution=resolution,
+        engine_mode=engine_mode,
     )
     return json.dumps(res, indent=2)
 

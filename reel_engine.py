@@ -94,8 +94,9 @@ def build_project(
     skip_existing_media: bool = False,
     orientation: str | None = None,
     resolution: str | None = None,
+    engine_mode: str | None = None,
 ) -> dict[str, Any]:
-    """Execute all 5 engine pillars end-to-end and output a verified 1080p or 4K MP4 (portrait or landscape)."""
+    """Execute all engine pillars (2.5D or 3D WebGL) and output a verified 1080p or 4K MP4."""
     spec = json.loads(project_json.read_text(encoding="utf-8"))
     proj_dir = project_json.resolve().parent
     assets_dir = proj_dir / "assets"
@@ -108,6 +109,9 @@ def build_project(
         orientation=orientation or spec.get("orientation", "portrait"),
         resolution=resolution or spec.get("resolution", "1080p"),
     )
+    mode = (engine_mode or spec.get("engine", "25d")).strip().lower()
+    if mode not in ("25d", "3d"):
+        raise ValueError(f"Unsupported engine '{mode}'. Choose '25d' or '3d'.")
     fps = int(spec.get("fps", 30))
     width = fmt["width"]
     height = fmt["height"]
@@ -244,6 +248,7 @@ def build_project(
 
     timeline = {
         "title": spec.get("title", "ReelEngine Showcase"),
+        "engine": mode,
         "orientation": fmt["orientation"],
         "resolution": fmt["resolution"],
         "width": width,
@@ -287,6 +292,7 @@ def build_project(
         "node", str(ENGINE_ROOT / "renderer" / "cdp_render.mjs"),
         "--project-dir", str(proj_dir),
         "--timeline", str(timeline_path),
+        "--engine", mode,
         "--orientation", fmt["orientation"],
         "--resolution", fmt["resolution"],
         "--audio", str(master_wav),
@@ -318,8 +324,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="ReelEngine — AI Animated Motion Reels CLI")
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_build = sub.add_parser("build", help="Run full 5-pillar pipeline from project.json -> 1080p or 4K MP4")
+    p_build = sub.add_parser("build", help="Run full pipeline from project.json -> 1080p or 4K MP4 (2.5D or 3D)")
     p_build.add_argument("project_json", help="Path to project.json")
+    p_build.add_argument("--engine", choices=["25d", "3d"], default=None, help="25d (cutout parallax) or 3d (Three.js WebGL)")
     p_build.add_argument("--orientation", choices=["portrait", "landscape"], default=None, help="portrait (9:16) or landscape (16:9)")
     p_build.add_argument("--resolution", choices=["1080p", "4k"], default=None, help="Output resolution: 1080p or 4k")
     p_build.add_argument("--skip-existing-media", action="store_true", help="Reuse cached Gemini TTS/music/images")
@@ -334,6 +341,7 @@ def main() -> None:
             skip_existing_media=args.skip_existing_media,
             orientation=args.orientation,
             resolution=args.resolution,
+            engine_mode=args.engine,
         )
         print(json.dumps(res, indent=2))
     elif args.cmd == "audit":

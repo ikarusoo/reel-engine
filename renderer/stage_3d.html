@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>ReelEngine — Universal 3D WebGL Stage</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 1080px; height: 1920px; overflow: hidden; background: #05070D; color: #F4F6FA; font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", Arial, sans-serif; }
+    #viewport { position: relative; width: 1080px; height: 1920px; overflow: hidden; }
+    html.landscape, body.landscape, body.landscape #viewport, body.landscape #webgl-3d { width: 1920px; height: 1080px; }
+    #webgl-3d { position: absolute; inset: 0; width: 1080px; height: 1920px; display: block; z-index: 1; }
+    #scrim { position: absolute; inset: 0; background: linear-gradient(180deg, rgba(5,7,13,0.78) 0%, transparent 35%, transparent 65%, rgba(5,7,13,0.88) 100%); z-index: 5; pointer-events: none; }
+    #hdr { position: absolute; top: 220px; left: 72px; right: 152px; z-index: 20; pointer-events: none; }
+    body.landscape #hdr { top: 96px; left: 96px; right: 96px; }
+    #title { font-size: 88px; font-weight: 900; line-height: 0.94; letter-spacing: -0.04em; text-transform: uppercase; color: #FFF; }
+    #title span { color: #FACC15; }
+    #caption-layer { position: absolute; left: 72px; right: 152px; bottom: 340px; display: flex; justify-content: center; z-index: 30; pointer-events: none; }
+    body.landscape #caption-layer { left: 220px; right: 220px; bottom: 64px; }
+    #caption-pill { display: inline-flex; flex-wrap: wrap; justify-content: center; gap: 12px; padding: 16px 28px; border-radius: 22px; background: rgba(5,7,13,0.84); border: 1.5px solid rgba(255,255,255,0.16); }
+    .cap-word { font-size: 44px; font-weight: 900; text-transform: uppercase; color: rgba(241,245,249,0.9); }
+    .cap-word.active { color: #FACC15; }
+  </style>
+</head>
+<body>
+  <div id="viewport">
+    <canvas id="webgl-3d"></canvas>
+    <div id="scrim"></div>
+    <div id="hdr"><div id="title">REEL ENGINE<br /><span>3D WEBGL</span></div></div>
+    <div id="caption-layer"><div id="caption-pill" style="opacity:0;"></div></div>
+  </div>
+  <script type="module">
+    import { Reel3DEngine, createStarfield3D, buildForceGyro3D, buildBalanceCore3D, buildGalacticEmblem3D } from "/engine/engine_3d.js";
+    import { clamp, lerp, spring, Ease } from "/renderer/motion_choreography.js";
+
+    let TL, eng, stars, heroes = [];
+    async function init() {
+      TL = await (await fetch("/timeline.json")).json();
+      const qpOri = new URLSearchParams(window.location.search).get("orientation");
+      const isLand = (qpOri || TL.orientation || "portrait").toLowerCase() === "landscape";
+      document.documentElement.classList.toggle("landscape", isLand);
+      document.body.classList.toggle("landscape", isLand);
+      const w = isLand ? 1920 : 1080;
+      const h = isLand ? 1080 : 1920;
+      eng = new Reel3DEngine(document.getElementById("webgl-3d"), { width: w, height: h, dpr: TL.device_scale_factor || 1 });
+      stars = createStarfield3D(2200, 42);
+      eng.scene.add(stars);
+      heroes = [buildForceGyro3D(), buildBalanceCore3D(), buildGalacticEmblem3D()];
+      heroes.forEach((o) => { o.visible = false; eng.scene.add(o); });
+      if (TL.copy?.hero_top || TL.copy?.hero_accent) {
+        document.getElementById("title").innerHTML = `${TL.copy.hero_top || "REEL ENGINE"}<br /><span>${TL.copy.hero_accent || "3D WEBGL"}</span>`;
+      }
+      seek(0);
+    }
+
+    function seek(tSec) {
+      if (!TL || !eng) return;
+      const dur = TL.duration || 10.0;
+      const t = clamp(tSec, 0, dur);
+      const c1 = TL.cuts?.scene2 ?? dur / 3;
+      const c2 = TL.cuts?.scene3 ?? (2 * dur) / 3;
+      const idx = t < c1 ? 0 : (t < c2 ? 1 : 2);
+      const warp = Math.max(
+        Math.abs(t - c1) < 0.35 ? Math.pow(1 - Math.abs(t - c1) / 0.35, 2) : 0,
+        Math.abs(t - c2) < 0.35 ? Math.pow(1 - Math.abs(t - c2) / 0.35, 2) : 0
+      );
+      stars.userData.update(t, warp);
+      heroes.forEach((o, i) => { o.visible = i === idx; });
+      heroes[idx].userData.update(t);
+      const u = clamp(t / dur);
+      eng.setCamera({ pos: [Math.sin(u * Math.PI * 2) * 4.2, lerp(0.8, -0.4, u), 8.2 - warp * 1.4], target: [0, 0, 0], fov: 44 + warp * 15 });
+      eng.render();
+
+      const groups = TL.voice_clock?.caption_groups || [];
+      const g = groups.find((x) => t >= x.start - 0.02 && t <= x.end + 0.08);
+      const pill = document.getElementById("caption-pill");
+      if (!g) { pill.style.opacity = "0"; return; }
+      const enter = spring(t - g.start, { stiffness: 360, damping: 24 });
+      pill.style.opacity = "1";
+      pill.style.transform = `translateY(${((1 - enter) * 14).toFixed(1)}px)`;
+      pill.innerHTML = g.words.map((w) => `<span class="cap-word${t >= w.start - 0.02 && t <= w.end + 0.05 ? " active" : ""}">${w.word}</span>`).join("");
+    }
+    window.__REEL_CLOCK__ = { ready: init(), seek };
+  </script>
+</body>
+</html>

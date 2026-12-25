@@ -203,6 +203,8 @@ async function main() {
   const contactSheet = args["contact-sheet"] ? path.resolve(args["contact-sheet"]) : null;
 
   const timeline = JSON.parse(fs.readFileSync(timelinePath, "utf-8"));
+  const engineMode = String(args["engine"] || timeline.engine || "25d").toLowerCase();
+  const customStage = args["stage"] ? path.resolve(args["stage"]) : null;
   const orientation = String(args["orientation"] || timeline.orientation || "portrait").toLowerCase();
   if (orientation !== "portrait" && orientation !== "landscape") {
     throw new Error(`Invalid orientation "${orientation}". Must be "portrait" or "landscape".`);
@@ -225,7 +227,10 @@ async function main() {
   const shutterAngle = Number(args["shutter-angle"] ?? timeline.shutter_angle ?? 180);
   const shutterSamples = Math.max(1, Number(args["shutter-samples"] ?? timeline.shutter_samples ?? 3));
 
+  const engineRoot = path.resolve(rendererDir, "..");
   const { server, port } = await startStaticServer([
+    { prefix: "vendor/", dir: path.join(engineRoot, "node_modules", "three", "build") },
+    { prefix: "engine/", dir: path.join(engineRoot, "engine") },
     { prefix: "renderer/", dir: rendererDir },
     { prefix: "", dir: projectDir },
   ]);
@@ -243,7 +248,10 @@ async function main() {
       mobile: false,
     });
 
-    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}/renderer/stage.html?orientation=${orientation}` });
+    const stageUrlPath = customStage
+      ? "/" + path.relative(projectDir, customStage).split(path.sep).join("/")
+      : (engineMode === "3d" ? "/renderer/stage_3d.html" : "/renderer/stage.html");
+    await cdp.send("Page.navigate", { url: `http://127.0.0.1:${port}${stageUrlPath}?orientation=${orientation}` });
 
     // Wait for __REEL_CLOCK__.ready (all fonts & 2.5D images decoded)
     await cdp.send("Runtime.evaluate", {

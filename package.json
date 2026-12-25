@@ -1,0 +1,27 @@
+{
+  "name": "reel-engine",
+  "version": "1.0.0",
+  "description": "Deterministic AI-animated motion-graphics video engine for **Shorts, Reels, TikTok (`9:16` portrait)** and **YouTube / widescreen (`16:9` landscape)** — always rendered in **1080p** or **4K**.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ikarusoo/reel-engine.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/ikarusoo/reel-engine/issues"
+  },
+  "homepage": "https://github.com/ikarusoo/reel-engine#readme",
+  "dependencies": {
+    "three": "^0.188.0"
+  }
+}
