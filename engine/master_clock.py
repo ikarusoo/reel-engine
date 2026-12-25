@@ -225,16 +225,58 @@ def detect_speech_spans(samples: np.ndarray, sr: int) -> list[tuple[float, float
     return merged or [(0.0, len(samples) / sr)]
 
 
-def _word_weight(word: str) -> float:
+def _word_weight(word: str, include_pause: bool = False) -> float:
     clean = re.sub(r"[^A-Za-z0-9]", "", word)
     vowels = len(re.findall(r"[aeiouyAEIOUY]+", clean))
     base = max(1.0, 0.55 * len(clean) + 0.8 * max(1, vowels))
-    # Punctuation pauses carry extra duration weight
-    if word.endswith((".", "!", "?")):
-        base += 2.2
-    elif word.endswith((",", ";", ":", "—", "-")):
-        base += 1.2
+    # Only add punctuation pause weight when mapping across raw wall time (never over VAD-trimmed speech)
+    if include_pause:
+        if word.endswith((".", "!", "?")):
+            base += 2.2
+        elif word.endswith((",", ";", ":", "—", "-")):
+            base += 1.2
     return base
+
+
+def _align_tokens_in_spans(
+    tokens: list[str],
+    local_spans: list[tuple[float, float]],
+    start_index: int = 0,
+) -> list[dict[str, Any]]:
+    """Distribute `tokens` across `local_spans` using pure syllable duration (zero cumulative drift)."""
+    if not tokens:
+        return []
+    span_durations = [max(0.03, e - s) for s, e in local_spans]
+    total_voiced = sum(span_durations)
+    weights = [_word_weight(w, include_pause=False) for w in tokens]
+    total_weight = sum(weights)
+
+    def voiced_pos_to_wall(v_pos: float) -> float:
+        acc = 0.0
+        for (s, e), d in zip(local_spans, span_durations):
+            if v_pos <= acc + d + 1e-9:
+                return s + max(0.0, min(d, v_pos - acc))
+            acc += d
+        return local_spans[-1][1]
+
+    out: list[dict[str, Any]] = []
+    cum_w = 0.0
+    for offset, (w, wt) in enumerate(zip(tokens, weights)):
+        v_s = (cum_w / total_weight) * total_voiced
+        cum_w += wt
+        v_e = (cum_w / total_weight) * total_voiced
+        t_s = voiced_pos_to_wall(v_s)
+        t_e = voiced_pos_to_wall(v_e)
+        if t_e <= t_s:
+            t_e = t_s + 0.06
+        out.append({
+            "index": start_index + offset,
+            "word": w,
+            "clean": re.sub(r"[^a-z0-9]", "", w.lower()),
+            "start": round(t_s, 3),
+            "end": round(t_e, 3),
+        })
+    return out
 
 
 def align_words_to_audio(
@@ -243,10 +285,13 @@ def align_words_to_audio(
     transcript_data: Any | None = None,
 ) -> dict[str, Any]:
     """
-    Produce millisecond-accurate word timestamps combining:
-      - transcript segment timestamps (when present from gemini-api transcribe)
-      - NumPy RMS active-speech spans (trimming leading/trailing silence & honoring pauses)
-      - syllable-weighted intra-span alignment.
+    Produce tight, zero-drift word timestamps directly from the TTS audio:
+      1. If `gemini-api transcribe` returned per-word timestamps -> use them directly.
+      2. If `gemini-api transcribe` returned timestamped sentence/phrase segments ->
+         anchor EVERY segment strictly inside its own [start, end] window intersected
+         with NumPy RMS active-speech spans (NO global cumulative drift!).
+      3. Fallback (no transcript) -> distribute across RMS active-speech spans with
+         pure syllable weight (no double-counted punctuation pause weight).
     """
     samples, sr = read_audio_mono_float(audio_path, target_sr=24000)
     duration = len(samples) / sr
@@ -260,8 +305,9 @@ def align_words_to_audio(
     if not raw_words:
         return {"duration": round(duration, 4), "active_span": [active_start, active_end], "words": []}
 
-    # Check if transcript already contains dense per-word timestamps
     segments = _extract_segments_from_transcript(transcript_data) if transcript_data else []
+
+    # Path 1: dense per-word timestamps
     dense_words = [
         s for s in segments
         if s["start"] is not None and s["end"] is not None and len(s["text"].split()) == 1
@@ -285,40 +331,41 @@ def align_words_to_audio(
             "words": words_out,
         }
 
-    # Allocate words proportionally across voiced speech spans (weighted by syllable duration)
-    span_durations = [max(0.05, e - s) for s, e in spans]
-    total_voiced = sum(span_durations)
-    weights = [_word_weight(w) for w in raw_words]
-    total_weight = sum(weights)
+    # Path 2: timestamped sentence/phrase segments from gemini-api transcribe (zero cumulative drift!)
+    timed_segs = [
+        s for s in segments
+        if s["start"] is not None and s["end"] is not None and s["end"] > s["start"]
+    ]
+    if timed_segs:
+        words_out: list[dict[str, Any]] = []
+        for seg in timed_segs:
+            seg_s = max(0.0, float(seg["start"]))
+            seg_e = min(duration, float(seg["end"]))
+            seg_tokens = [tok for tok in seg["text"].split() if tok.strip()]
+            if not seg_tokens:
+                continue
+            # Intersect segment bounds with RMS voiced spans to trim dead lead/trail inside the segment
+            local_spans: list[tuple[float, float]] = []
+            for vs, ve in spans:
+                os_ = max(seg_s, vs)
+                oe_ = min(seg_e, ve)
+                if oe_ - os_ >= 0.04:
+                    local_spans.append((os_, oe_))
+            if not local_spans:
+                local_spans = [(seg_s, max(seg_s + 0.08, seg_e))]
+            words_out.extend(_align_tokens_in_spans(seg_tokens, local_spans, start_index=len(words_out)))
 
-    # Map cumulative word weight onto cumulative voiced-time axis
-    words_out = []
-    cum_w = 0.0
+        return {
+            "duration": round(duration, 4),
+            "active_span": [round(active_start, 3), round(active_end, 3)],
+            "alignment_source": "gemini_transcribe_segments_vad",
+            "speech_spans": [[round(s, 3), round(e, 3)] for s, e in spans],
+            "transcript_segments": segments,
+            "words": words_out,
+        }
 
-    def voiced_pos_to_wall_time(v_pos: float) -> float:
-        acc = 0.0
-        for (s, e), d in zip(spans, span_durations):
-            if v_pos <= acc + d + 1e-9:
-                return s + max(0.0, min(d, v_pos - acc))
-            acc += d
-        return spans[-1][1]
-
-    for i, (w, wt) in enumerate(zip(raw_words, weights)):
-        v_start = (cum_w / total_weight) * total_voiced
-        cum_w += wt
-        v_end = (cum_w / total_weight) * total_voiced
-        t_start = voiced_pos_to_wall_time(v_start)
-        t_end = voiced_pos_to_wall_time(v_end)
-        if t_end <= t_start:
-            t_end = min(duration, t_start + 0.08)
-        words_out.append({
-            "index": i,
-            "word": w,
-            "clean": re.sub(r"[^a-z0-9]", "", w.lower()),
-            "start": round(t_start, 3),
-            "end": round(t_end, 3),
-        })
-
+    # Path 3: fallback (no timestamped transcript available)
+    words_out = _align_tokens_in_spans(raw_words, spans, start_index=0)
     return {
         "duration": round(duration, 4),
         "active_span": [round(active_start, 3), round(active_end, 3)],
@@ -436,14 +483,19 @@ def analyze_music_beats(audio_path: Path, fps: int = 30, target_duration: float 
     }
 
 
-def build_caption_groups(words: list[dict[str, Any]], max_words: int = 3) -> list[dict[str, Any]]:
-    """Group word timestamps into punchy 2-3 word TikTok/Reels kinetic caption chunks."""
+def build_caption_groups(
+    words: list[dict[str, Any]],
+    max_words: int = 3,
+    max_gap_sec: float = 0.32,
+) -> list[dict[str, Any]]:
+    """Group word timestamps into punchy 2-3 word TikTok/Reels kinetic caption chunks, breaking on pauses."""
     groups: list[dict[str, Any]] = []
     buf: list[dict[str, Any]] = []
-    for w in words:
+    for idx, w in enumerate(words):
         buf.append(w)
         ends_clause = w["word"].endswith((".", "!", "?", ",", ":", ";", "—"))
-        if len(buf) >= max_words or ends_clause:
+        next_gap = (words[idx + 1]["start"] - w["end"]) if idx + 1 < len(words) else 0.0
+        if len(buf) >= max_words or ends_clause or next_gap > max_gap_sec:
             groups.append({
                 "start": buf[0]["start"],
                 "end": buf[-1]["end"],
