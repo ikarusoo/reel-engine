@@ -1,0 +1,33 @@
+# Secrets & API credentials (never commit)
+.env
+.env.*
+*.key
+*.pem
+*secret*
+*token*
+credentials.json
+config.yaml
+.gemini/
+
+# Python / OS / IDE
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.DS_Store
+.ai/
+
+# Generated media & large render artifacts
+showcase_10s/assets/
+showcase_10s/out/*.mp4
+showcase_10s/out/*.wav
+showcase_10s/out/shutter_blur_proof.png
+showcase_10s/out/build_report.json
+showcase_10s/timeline.json
+showcase_10s/voice_clock.json
+showcase_10s/music_clock.json
+*.mp4
+*.wav
+*.mp3
+*.aiff

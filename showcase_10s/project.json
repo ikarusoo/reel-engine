@@ -1,0 +1,55 @@
+{
+  "title": "ReelEngine — 10s AI Motion Reels Architecture Showcase",
+  "width": 1080,
+  "height": 1920,
+  "fps": 30,
+  "duration": 10.0,
+  "shutter_angle": 180,
+  "shutter_samples": 3,
+  "output_filename": "showcase_10s.mp4",
+  "cuts": {
+    "scene2": 3.2,
+    "scene3": 6.8
+  },
+  "voice": {
+    "text": "Viral AI reels aren't pure video. A master clock locks 2.5D cutouts, damped springs, shutter blur, and ducked sound to every single frame.",
+    "name": "Puck",
+    "style": "crisp, confident, punchy tech explainer pace",
+    "language": "en-US",
+    "delay_sec": 0.1
+  },
+  "music": {
+    "prompt": "Modern dark-tech motion graphics underscore at 124 BPM, tight punchy sub bass, crisp minimal electronic percussion, shimmering plucky synth pulse, cinematic editorial energy, instrumental only, no vocals",
+    "model": "lyria-3.5",
+    "volume": 0.26
+  },
+  "graphics_25d": {
+    "bg_prompt": "Dark obsidian minimalist cinema studio environment with dramatic moody architectural depth, subtle volumetric amber and electric cyan rim-light beams in the distance, deep dark slate center negative space, editorial film photography lighting, ultra crisp 8k look, no text, no letters, no logos",
+    "subject_prompt": "A sleek futuristic matte-black anamorphic cinema lens fused with a glowing geometric glass optical prism, subtle warm amber and electric cyan rim reflections, ultra sharp industrial product design, floating at a dynamic 3/4 angle",
+    "aspect_ratio": "9:16",
+    "image_size": "1K"
+  },
+  "copy": {
+    "kicker": "REEL ENGINE · 2.5D STAGE",
+    "hero_top": "NOT PURE",
+    "hero_accent": "AI VIDEO",
+    "hero_sub": "DETERMINISTIC ENGINE + GEMINI MEDIA",
+    "s2_eyebrow": "5-LAYER ENGINE ARCHITECTURE",
+    "s2_title": "HOW VIRAL REELS <br />STAY LOCKED IN",
+    "cards": [
+      {
+        "title": "MASTER CLOCK",
+        "desc": "Gemini TTS + word alignment & BPM beat grid"
+      },
+      {
+        "title": "2.5D + SHUTTER BLUR",
+        "desc": "RGBA cutouts, damped springs & 180° multi-sample blur"
+      },
+      {
+        "title": "SFX + -14 LUFS MIX",
+        "desc": "Transient-aligned hits + sidechain ducked Lyria music"
+      }
+    ],
+    "s3_headline": "FRAME-EXACT<br /><span>REEL ENGINE</span>"
+  }
+}
